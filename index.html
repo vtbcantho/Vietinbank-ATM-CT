@@ -265,7 +265,7 @@
     <!-- GIAO DIỆN KHÁCH HÀNG -->
     <div id="customerView">
       <div class="card">
-        <div id="atmBadge" class="atm-badge">Mã ATM: ---</div>
+        <div id="atmBadge" class="atm-badge">Số máy ATM: ---</div>
         <h2 id="atmLocation" class="atm-title">Đang tải thông tin máy ATM...</h2>
         <p id="atmHubText" class="atm-sub"></p>
         <p id="atmWarningNote" class="atm-sub hidden" style="color: var(--vtb-red); margin-top: 6px;"></p>
@@ -283,7 +283,7 @@
 
         <div id="messagePreview" class="preview-box"></div>
 
-        <button id="sendZaloBtn" type="button" class="btn-primary">Sao chép nội dung &amp; Mở Zalo</button>
+        <button id="sendZaloBtn" type="button" class="btn-primary">Gửi báo sự cố qua Zalo</button>
         <div id="actionStatus" class="status-note"></div>
       </div>
 
@@ -307,7 +307,7 @@
         <select id="hubSelect"></select>
 
         <div style="margin-top: 10px;">
-          <label for="zaloLinkInput">Đường dẫn nhóm/tài khoản Zalo tiếp nhận</label>
+          <label for="zaloLinkInput">Đường dẫn nhóm Zalo của đầu mối</label>
           <input id="zaloLinkInput" type="text" placeholder="https://zalo.me/g/..." />
         </div>
 
@@ -337,17 +337,17 @@
   </div>
 
   <script>
-    const DEFAULT_ZALO_LINK = "https://zalo.me/g/u1zbqjrcazg4u68txjij";
-    const STORAGE_KEY = "vtbcanthe_atm_hubs_v1";
+    const FALLBACK_ZALO_LINK = "https://zalo.me/g/u1zbqjrcazg4u68txjij";
+    const STORAGE_KEY = "vtbcanthe_atm_hubs_v4";
 
     const DEFAULT_HUBS = {
-      "Hội sở": { name: "Hội sở Chi nhánh Cần Thơ", zalo: DEFAULT_ZALO_LINK, phone: "" },
-      "PGD An Thới": { name: "Phòng giao dịch An Thới", zalo: DEFAULT_ZALO_LINK, phone: "0292 382 0875" },
-      "PGD Thốt Nốt": { name: "Phòng giao dịch Thốt Nốt", zalo: DEFAULT_ZALO_LINK, phone: "" },
-      "PGD Phong Điền": { name: "Phòng giao dịch Phong Điền", zalo: DEFAULT_ZALO_LINK, phone: "" },
-      "PGD Cái Răng": { name: "Phòng giao dịch Cái Răng", zalo: DEFAULT_ZALO_LINK, phone: "" },
-      "PGD Ninh Kiều": { name: "Phòng giao dịch Ninh Kiều", zalo: DEFAULT_ZALO_LINK, phone: "" },
-      "PGD Thành Công": { name: "Phòng giao dịch Thành Công", zalo: DEFAULT_ZALO_LINK, phone: "" }
+      "Hội sở": { name: "Hội sở Chi nhánh Cần Thơ", zalo: FALLBACK_ZALO_LINK, phone: "" },
+      "PGD Ninh Kiều": { name: "Phòng giao dịch Ninh Kiều", zalo: "https://zalo.me/g/oot02i5xkqpizkbqnzpj", phone: "" },
+      "PGD Phong Điền": { name: "Phòng giao dịch Phong Điền", zalo: "https://zalo.me/g/lp0wqc9aigaf0s0stysu", phone: "" },
+      "PGD Thốt Nốt": { name: "Phòng giao dịch Thốt Nốt", zalo: "https://zalo.me/g/cuzw8npxtzxtrvshzw7v", phone: "" },
+      "PGD An Thới": { name: "Phòng giao dịch An Thới", zalo: "https://zalo.me/g/zklg2kvaykihtgxp9er9", phone: "" },
+      "PGD Cái Răng": { name: "Phòng giao dịch Cái Răng", zalo: "https://zalo.me/g/1jjvhceeezslrbx7chkb", phone: "" },
+      "PGD Thành Công": { name: "Phòng giao dịch Thành Công", zalo: "https://zalo.me/g/bmybpj8adq9qxmttxm9h", phone: "" }
     };
 
     const ATM_LIST = [
@@ -380,9 +380,9 @@
 
     const ISSUES = [
       "Nuốt thẻ / Thẻ bị giữ lại trong máy",
-      "Máy không nhả tiền nhưng đã trừ tiền",
-      "Máy hết tiền / Ngừng phục vụ",
-      "Không in hóa đơn / Lỗi giao dịch khác"
+      "Máy không trả tiền nhưng đã trừ tiền",
+      "Không in hoá đơn",
+      "Máy ngừng phục vụ / Lỗi giao dịch khác"
     ];
 
     function loadHubs() {
@@ -449,6 +449,11 @@
       ].join("\n");
     }
 
+    function getHubZaloUrl(hubObj) {
+      const customLink = (hubObj && hubObj.zalo ? hubObj.zalo : "").trim();
+      return customLink || FALLBACK_ZALO_LINK;
+    }
+
     function renderCustomerView() {
       const atmInfo = resolveAtmInfo();
       const hubObj = hubsConfig[atmInfo.hub] || DEFAULT_HUBS["Hội sở"];
@@ -507,7 +512,7 @@
       const key = document.getElementById("hubSelect").value;
       const item = hubsConfig[key];
       if (!item) return;
-      document.getElementById("zaloLinkInput").value = item.zalo || DEFAULT_ZALO_LINK;
+      document.getElementById("zaloLinkInput").value = item.zalo || "";
       document.getElementById("hubPhoneInput").value = item.phone || "";
     }
 
@@ -578,20 +583,19 @@
 
       try {
         await navigator.clipboard.writeText(msg);
-        statusEl.textContent = "Đã sao chép nội dung báo sự cố. Đang mở Zalo...";
       } catch (err) {
-        statusEl.textContent = "Vui lòng sao chép thủ công nội dung ở khung trên nếu trình duyệt chặn tự động sao chép. Đang mở Zalo...";
+        // Bỏ qua nếu trình duyệt chặn ghi clipboard tự động
       }
 
-      const zaloUrl = (hubObj.zalo || DEFAULT_ZALO_LINK).trim();
-      window.open(zaloUrl, "_blank", "noopener,noreferrer");
+      statusEl.textContent = "Đang mở Zalo...";
+      window.open(getHubZaloUrl(hubObj), "_blank", "noopener,noreferrer");
     });
 
     document.getElementById("hubSelect").addEventListener("change", syncHubFormFields);
 
     document.getElementById("saveHubBtn").addEventListener("click", () => {
       const key = document.getElementById("hubSelect").value;
-      const zaloVal = document.getElementById("zaloLinkInput").value.trim() || DEFAULT_ZALO_LINK;
+      const zaloVal = document.getElementById("zaloLinkInput").value.trim();
       const phoneVal = document.getElementById("hubPhoneInput").value.trim();
 
       hubsConfig[key] = {
