@@ -155,7 +155,14 @@
       padding: 12px;
       white-space: pre-line;
       font-size: 14px;
-      margin: 12px 0;
+      margin: 12px 0 10px;
+    }
+
+    .paste-hint {
+      margin: 0 0 12px;
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.45;
     }
 
     .btn-primary {
@@ -277,11 +284,15 @@
       </div>
 
       <div class="card">
-        <div class="step-title">2. Nhập số điện thoại liên hệ và gửi Zalo</div>
+        <div class="step-title">2. Nhập số điện thoại liên hệ và gửi báo cáo</div>
         <label for="phoneInput">Số điện thoại của bạn</label>
         <input id="phoneInput" type="tel" inputmode="numeric" placeholder="Ví dụ: 0912345678" />
 
         <div id="messagePreview" class="preview-box"></div>
+
+        <p class="paste-hint">
+          Nội dung trên sẽ tự sao chép khi bấm gửi — sang Zalo bạn chỉ cần <strong>Dán (Paste)</strong> và gửi ngay.
+        </p>
 
         <button id="sendZaloBtn" type="button" class="btn-primary">Gửi báo sự cố qua Zalo</button>
         <div id="actionStatus" class="status-note"></div>
@@ -338,7 +349,21 @@
 
   <script>
     const FALLBACK_ZALO_LINK = "https://zalo.me/g/u1zbqjrcazg4u68txjij";
-    const STORAGE_KEY = "vtbcanthe_atm_hubs_v4";
+    const STORAGE_KEY = "vtbcanthe_atm_hubs_v6";
+
+    // Bật enabled: true và điền actionUrl + 6 mã entry khi bạn tạo xong Google Form
+    const GOOGLE_FORM_CONFIG = {
+      enabled: false,
+      actionUrl: "https://docs.google.com/forms/d/e/THAY_MA_FORM_CUA_BAN/formResponse",
+      entries: {
+        atmId: "entry.100001",
+        location: "entry.100002",
+        hubName: "entry.100003",
+        issue: "entry.100004",
+        occurredAt: "entry.100005",
+        phone: "entry.100006"
+      }
+    };
 
     const DEFAULT_HUBS = {
       "Hội sở": { name: "Hội sở Chi nhánh Cần Thơ", zalo: FALLBACK_ZALO_LINK, phone: "" },
@@ -435,23 +460,67 @@
       return `${hh}:${mm} ngày ${dd}/${mo}/${yyyy}`;
     }
 
-    function buildMessage(atmInfo) {
-      const phoneVal = document.getElementById("phoneInput").value.trim() || "(Chưa nhập SĐT)";
-      const hubObj = hubsConfig[atmInfo.hub] || DEFAULT_HUBS["Hội sở"];
-      return [
-        "HỖ TRỢ SỰ CỐ ATM - VIETINBANK CẦN THƠ",
-        `• Số máy ATM: ${atmInfo.id}`,
-        `• Địa điểm: ${atmInfo.location}`,
-        `• Đầu mối tiếp nhận: ${hubObj.name}`,
-        `• Sự cố gặp phải: ${selectedIssue}`,
-        `• Thời gian xảy ra: ${formatNowVi()}`,
-        `• SĐT liên hệ: ${phoneVal}`
-      ].join("\n");
-    }
-
     function getHubZaloUrl(hubObj) {
       const customLink = (hubObj && hubObj.zalo ? hubObj.zalo : "").trim();
       return customLink || FALLBACK_ZALO_LINK;
+    }
+
+    function getReportPayload(atmInfo) {
+      const phoneVal = document.getElementById("phoneInput").value.trim() || "(Chưa nhập SĐT)";
+      const hubObj = hubsConfig[atmInfo.hub] || DEFAULT_HUBS["Hội sở"];
+      return {
+        atmId: atmInfo.id,
+        location: atmInfo.location,
+        hubName: hubObj.name,
+        issue: selectedIssue,
+        occurredAt: formatNowVi(),
+        phone: phoneVal,
+        zaloUrl: getHubZaloUrl(hubObj)
+      };
+    }
+
+    function buildMessageFromPayload(payload) {
+      return [
+        "HỖ TRỢ SỰ CỐ ATM - VIETINBANK CẦN THƠ",
+        `• Số máy ATM: ${payload.atmId}`,
+        `• Địa điểm: ${payload.location}`,
+        `• Đầu mối tiếp nhận: ${payload.hubName}`,
+        `• Sự cố gặp phải: ${payload.issue}`,
+        `• Thời gian xảy ra: ${payload.occurredAt}`,
+        `• SĐT liên hệ: ${payload.phone}`
+      ].join("\n");
+    }
+
+    function buildMessage(atmInfo) {
+      return buildMessageFromPayload(getReportPayload(atmInfo));
+    }
+
+    function submitSilentGoogleForm(payload) {
+      if (!GOOGLE_FORM_CONFIG.enabled) return;
+      if (!GOOGLE_FORM_CONFIG.actionUrl || GOOGLE_FORM_CONFIG.actionUrl.includes("THAY_MA_FORM_CUA_BAN")) return;
+
+      const formData = new URLSearchParams();
+      const { entries } = GOOGLE_FORM_CONFIG;
+      formData.append(entries.atmId, payload.atmId);
+      formData.append(entries.location, payload.location);
+      formData.append(entries.hubName, payload.hubName);
+      formData.append(entries.issue, payload.issue);
+      formData.append(entries.occurredAt, payload.occurredAt);
+      formData.append(entries.phone, payload.phone);
+
+      try {
+        fetch(GOOGLE_FORM_CONFIG.actionUrl, {
+          method: "POST",
+          mode: "no-cors",
+          keepalive: true,
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"
+          },
+          body: formData.toString()
+        });
+      } catch (e) {
+        // Không làm gián đoạn luồng mở Zalo của khách
+      }
     }
 
     function renderCustomerView() {
@@ -577,9 +646,11 @@
 
     document.getElementById("sendZaloBtn").addEventListener("click", async () => {
       const atmInfo = resolveAtmInfo();
-      const hubObj = hubsConfig[atmInfo.hub] || DEFAULT_HUBS["Hội sở"];
-      const msg = buildMessage(atmInfo);
+      const payload = getReportPayload(atmInfo);
+      const msg = buildMessageFromPayload(payload);
       const statusEl = document.getElementById("actionStatus");
+
+      submitSilentGoogleForm(payload);
 
       try {
         await navigator.clipboard.writeText(msg);
@@ -587,8 +658,8 @@
         // Bỏ qua nếu trình duyệt chặn ghi clipboard tự động
       }
 
-      statusEl.textContent = "Đang mở Zalo...";
-      window.open(getHubZaloUrl(hubObj), "_blank", "noopener,noreferrer");
+      statusEl.textContent = "Đã sao chép nội dung và đang mở Zalo...";
+      window.open(payload.zaloUrl, "_blank", "noopener,noreferrer");
     });
 
     document.getElementById("hubSelect").addEventListener("change", syncHubFormFields);
